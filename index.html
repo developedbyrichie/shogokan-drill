@@ -511,16 +511,16 @@
       <input type="text" id="lookupInput" placeholder="e.g. “5A” or “5”." />
       <button id="lookupBtn">Search</button>
     </div>
-    <div class="lookup-hint">Unsure of a specific combination? Search here — type a move like "7B" for just that one, or a set number like "7" to review the whole set.</div>
+    <div class="lookup-hint">Search here. Enter a combination like "7A" for a specific one, or just the set number like "7" to review the whole set.</div>
   </div>
 
-  <div class="section-label">Sets to review</div>
+  <div class="section-label">Combination sets to review</div>
   <div class="filters reveal-on-scroll" id="filters"></div>
 
   <div class="section-label">Seconds to perform</div>
   <div class="filters reveal-on-scroll" id="timerFilters"></div>
 
-  <div class="section-label">Voice</div>
+  <div class="section-label">Voice (Hands Free)</div>
   <div class="filters reveal-on-scroll" id="voiceFilters"></div>
 
   <main id="drillMain" class="reveal-on-scroll">
@@ -540,7 +540,7 @@
     </div>
 
     <div class="card hidden-text" id="answerCard">
-      Combo number shows here — recall it, then the move reveals.
+      Combo number shows here. Recall it, then the techniques reveal.
     </div>
 
     <div class="controls">
@@ -550,10 +550,10 @@
   </main>
 
   <footer class="reveal-on-scroll">
-    <div class="footer-line">Search lets you look up any single combination, or a whole set, at any time.</div>
-    <div class="footer-line">Sets to Review controls which combinations come up in the random drill below.</div>
-    <div class="footer-line">Voice runs the drill hands-free: it announces the combination, and at the end of the set time, it reads the combination aloud.</div>
-    <div class="footer-line">This is ideal for practicing without reading from notes, or for memorising combinations away from the mat.</div>
+    <div class="footer-line">The search function at the top lets you look up any single combination, or a whole set.</div>
+    <div class="footer-line">"Sets to Review" controls which combinations appear in the random drill above.</div>
+    <div class="footer-line">"Voice" runs the drill hands-free. (It announces the combination, and reads the techniques aloud after your set time.).</div>
+    <div class="footer-line">This tool is ideal for practicing without reading from notes, or for memorising combinations away from the mat.</div>
   </footer>
 </div>
 
@@ -575,7 +575,7 @@ const COMBOS = {
   "2C": { text: "Slide forward, fake back fist, reverse punch.", follow: "Slide back." },
   "2D": { text: "Slide forward, back fist, reverse punch.", follow: "Slide back." },
   "3A": { text: "Slide forward, front punch.", follow: "Recover to side." },
-  "3B": { text: "Slide forward, front punch, reverse punch.", follow: "" },
+  "3B": { text: "Slide forward, front punch, reverse punch.", follow: "Slide back." },
   "3C": { text: "Cut right, cover with rear hand. Front punch, recover to side.", follow: "Step back to centre." },
   "3D": { text: "Using front foot first, cut left, back fist, reverse punch.", follow: "Step back to centre." },
   "4A": { text: "Front kick, land forward, lunge punch.", follow: "Step back." },
@@ -593,7 +593,7 @@ const COMBOS = {
   "7A": { text: "Slide forward, open hand low block, reverse punch.", follow: "Slide back." },
   "7B": { text: "Slide forward, open hand low block, front punch.", follow: "Slide back, recover hand to side." },
   "7C": { text: "Step back, low block, reverse punch.", follow: "Step forward." },
-  "7D": { text: "Step back, cross block with front hand on top, back fist.", follow: "Step forward, cross block with front hand on top, reverse punch." },
+  "7D": { text: "Step back, cross block with front hand on top, back fist. Step forward, cross block with front hand on top, reverse punch.", follow: "" },
   "8A": { text: "One leg thrust, reverse punch.", follow: "Step back." },
   "8B": { text: "One leg punch, reverse punch, front punch.", follow: "Step back." },
   "8C": { text: "One leg punch, back fist.", follow: "Step back." },
