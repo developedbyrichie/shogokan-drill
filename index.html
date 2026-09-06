@@ -27,6 +27,7 @@
     color: var(--ink);
     font-family: 'Archivo', sans-serif;
     overflow-x: hidden;
+    scroll-behavior: smooth;
   }
 
   body{
@@ -433,6 +434,66 @@
   @media (prefers-reduced-motion: reduce){
     .ring-progress{ transition: none; }
   }
+
+  /* ---------- Motion additions ---------- */
+
+  @keyframes comboPop{
+    0%{ transform: scale(0.82); opacity: 0; }
+    60%{ transform: scale(1.06); opacity: 1; }
+    100%{ transform: scale(1); opacity: 1; }
+  }
+  .number.pop-in{ animation: comboPop 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) both; }
+
+  @keyframes statusFade{
+    0%{ opacity: 0; transform: translateY(-4px); }
+    100%{ opacity: 1; transform: translateY(0); }
+  }
+  .status.fade-in{ animation: statusFade 0.28s ease both; }
+
+  @keyframes cardEnter{
+    0%{ opacity: 0; transform: translateY(12px); }
+    100%{ opacity: 1; transform: translateY(0); }
+  }
+  .card.enter{ animation: cardEnter 0.35s cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+  @keyframes urgentPulse{
+    0%, 100%{ transform: scale(1); }
+    50%{ transform: scale(1.06); }
+  }
+  .number.urgent{
+    animation: urgentPulse 0.6s ease-in-out infinite;
+    color: var(--red-bright);
+  }
+  .ring-progress.urgent{
+    filter: drop-shadow(0 0 5px rgba(217,75,63,0.55));
+  }
+
+  @keyframes completePop{
+    0%{ transform: scale(0.5) rotate(-8deg); opacity: 0; }
+    60%{ transform: scale(1.18) rotate(4deg); opacity: 1; }
+    100%{ transform: scale(1) rotate(0deg); opacity: 1; }
+  }
+  .number.complete-pop{ animation: completePop 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) both; }
+
+  .reveal-on-scroll{
+    opacity: 0;
+    transform: translateY(20px);
+    transition: opacity 0.6s cubic-bezier(0.22, 1, 0.36, 1), transform 0.6s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+  .reveal-on-scroll.in-view{
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  @media (prefers-reduced-motion: reduce){
+    .number.pop-in, .status.fade-in, .card.enter, .number.urgent,
+    .ring-progress.urgent, .number.complete-pop{ animation: none; }
+    .reveal-on-scroll{
+      opacity: 1;
+      transform: none;
+      transition: none;
+    }
+  }
 </style>
 </head>
 <body>
@@ -445,7 +506,7 @@
     <div class="drill-subtitle">Kimura Combination Review and Drill</div>
   </header>
 
-  <div class="lookup-box">
+  <div class="lookup-box reveal-on-scroll">
     <div class="lookup-row">
       <input type="text" id="lookupInput" placeholder="e.g. “5A” or “5”." />
       <button id="lookupBtn">Search</button>
@@ -454,15 +515,15 @@
   </div>
 
   <div class="section-label">Sets to review</div>
-  <div class="filters" id="filters"></div>
+  <div class="filters reveal-on-scroll" id="filters"></div>
 
   <div class="section-label">Seconds to perform</div>
-  <div class="filters" id="timerFilters"></div>
+  <div class="filters reveal-on-scroll" id="timerFilters"></div>
 
   <div class="section-label">Voice</div>
-  <div class="filters" id="voiceFilters"></div>
+  <div class="filters reveal-on-scroll" id="voiceFilters"></div>
 
-  <main id="drillMain">
+  <main id="drillMain" class="reveal-on-scroll">
     <div class="remaining" id="remainingLabel"><strong id="remainingCount">—</strong>&nbsp;combos left this round</div>
     <div class="remaining-bar"><div class="remaining-fill" id="remainingFill"></div></div>
 
@@ -488,7 +549,7 @@
     </div>
   </main>
 
-  <footer>
+  <footer class="reveal-on-scroll">
     <div class="footer-line">Search lets you look up any single combination, or a whole set, at any time.</div>
     <div class="footer-line">Sets to Review controls which combinations come up in the random drill below.</div>
     <div class="footer-line">Voice runs the drill hands-free: it announces the combination, and at the end of the set time, it reads the combination aloud.</div>
@@ -802,9 +863,22 @@ let pool = [];
 let roundTotal = 0;
 let currentKey = null;
 let phase = 'idle'; // idle | calling | revealed
-let timer = null;
 let remaining = 10;
 const REVEAL_DURATION = 4;
+const URGENCY_THRESHOLD = 3; // seconds left in a "Perform It" countdown before the urgent pulse kicks in
+
+const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// Restarts a CSS animation on an element by removing its trigger class,
+// forcing a reflow, then re-adding it — otherwise re-adding an already-set
+// class is a no-op and the animation won't replay. Skipped entirely when
+// the user prefers reduced motion.
+function animateIn(el, className){
+  if (prefersReducedMotion) return;
+  el.classList.remove(className);
+  void el.offsetWidth; // force reflow
+  el.classList.add(className);
+}
 
 function setOf(key){
   return key.slice(0, -1); // strips trailing letter, e.g. "10A" -> "10", "3B" -> "3"
@@ -844,8 +918,62 @@ function updateRing(frac, revealState){
   ringProgressEl.classList.toggle('reveal-state', revealState);
 }
 
+function setUrgent(on){
+  comboNumberEl.classList.toggle('urgent', on);
+  ringProgressEl.classList.toggle('urgent', on);
+}
+
+// ---------- Countdown engine ----------
+// Drives both the "Perform It" and "Answer" countdowns. Runs on
+// requestAnimationFrame so the ring sweeps continuously instead of
+// jumping once a second, and falls back to a plain once-a-second tick
+// (no ring animation) when the user prefers reduced motion.
+let countdownFrame = null;
+let countdownToken = 0;
+
+function stopCountdownAnimation(){
+  countdownToken++;
+  if (countdownFrame){ cancelAnimationFrame(countdownFrame); countdownFrame = null; }
+}
+
+function runCountdown(durationSec, onTick, onDone){
+  stopCountdownAnimation();
+  const token = ++countdownToken;
+
+  if (prefersReducedMotion){
+    let secondsLeft = durationSec;
+    onTick(1, secondsLeft);
+    const iv = setInterval(() => {
+      if (token !== countdownToken){ clearInterval(iv); return; }
+      secondsLeft -= 1;
+      const clamped = Math.max(secondsLeft, 0);
+      onTick(clamped / durationSec, clamped);
+      if (secondsLeft <= 0){ clearInterval(iv); onDone(); }
+    }, 1000);
+    return;
+  }
+
+  const totalMs = durationSec * 1000;
+  const start = performance.now();
+
+  function frame(now){
+    if (token !== countdownToken) return;
+    const elapsed = now - start;
+    const remainingMs = Math.max(0, totalMs - elapsed);
+    const frac = remainingMs / totalMs;
+    const secondsLeft = Math.ceil(remainingMs / 1000);
+    onTick(frac, secondsLeft);
+    if (remainingMs <= 0){
+      onDone();
+      return;
+    }
+    countdownFrame = requestAnimationFrame(frame);
+  }
+  countdownFrame = requestAnimationFrame(frame);
+}
+
 function startCall(){
-  clearInterval(timer);
+  stopCountdownAnimation();
   cancelSpeech();
   const key = nextCombo();
 
@@ -858,11 +986,14 @@ function startCall(){
   const announcing = voiceOn && speechSupported;
 
   comboNumberEl.textContent = key;
+  animateIn(comboNumberEl, 'pop-in');
   statusLabelEl.textContent = announcing ? 'Calling…' : 'Perform It';
   statusLabelEl.classList.remove('reveal');
+  animateIn(statusLabelEl, 'fade-in');
   countLabelEl.textContent = announcing ? 'listen…' : (duration + 's');
   answerCardEl.className = 'card hidden-text';
   answerCardEl.textContent = 'Recall the move — answer reveals after the timer.';
+  setUrgent(false);
   updateRing(1, false);
 
   speakSequence([spokenKey(key)], () => {
@@ -872,13 +1003,16 @@ function startCall(){
 }
 
 function finishRound(){
-  clearInterval(timer);
+  stopCountdownAnimation();
   cancelSpeech();
   releaseWakeLock();
   phase = 'idle';
+  setUrgent(false);
   comboNumberEl.textContent = '✓';
+  animateIn(comboNumberEl, 'complete-pop');
   statusLabelEl.textContent = 'Round Complete';
   statusLabelEl.classList.add('reveal');
+  animateIn(statusLabelEl, 'fade-in');
   countLabelEl.textContent = 'tap Start to go again';
   answerCardEl.className = 'card hidden-text';
   answerCardEl.textContent = 'You\'ve been through every combo in this selection. Tap Start Drill to shuffle and go again.';
@@ -888,34 +1022,36 @@ function finishRound(){
 
 function beginPerformCountdown(){
   statusLabelEl.textContent = 'Perform It';
+  animateIn(statusLabelEl, 'fade-in');
   remaining = duration;
   countLabelEl.textContent = remaining + 's';
   updateRing(1, false);
 
-  timer = setInterval(() => {
-    remaining -= 1;
-    countLabelEl.textContent = remaining + 's';
-    updateRing(remaining / duration, false);
-    if (remaining <= 0){
-      clearInterval(timer);
-      reveal();
-    }
-  }, 1000);
+  runCountdown(duration, (frac, secondsLeft) => {
+    countLabelEl.textContent = secondsLeft + 's';
+    updateRing(frac, false);
+    setUrgent(secondsLeft > 0 && secondsLeft <= URGENCY_THRESHOLD);
+  }, () => {
+    setUrgent(false);
+    reveal();
+  });
 }
 
 function reveal(){
-  clearInterval(timer);
+  stopCountdownAnimation();
   cancelSpeech();
   phase = 'revealed';
   const announcing = voiceOn && speechSupported;
 
   statusLabelEl.textContent = announcing ? 'Reading…' : 'Answer';
   statusLabelEl.classList.add('reveal');
+  animateIn(statusLabelEl, 'fade-in');
   countLabelEl.textContent = announcing ? 'reading…' : ('next in ' + REVEAL_DURATION + 's');
   const combo = COMBOS[currentKey];
   answerCardEl.className = 'card revealed';
   answerCardEl.innerHTML = '<div class="combo-line">' + combo.text + '</div>' +
     (combo.follow ? '<div class="combo-followup">' + combo.follow + '</div>' : '');
+  animateIn(answerCardEl, 'enter');
   updateRing(1, true);
 
   const parts = combo.follow ? [combo.text, combo.follow] : [combo.text];
@@ -931,15 +1067,12 @@ function beginRevealCountdown(){
   countLabelEl.textContent = 'next in ' + remaining + 's';
   updateRing(1, true);
 
-  timer = setInterval(() => {
-    remaining -= 1;
-    countLabelEl.textContent = 'next in ' + remaining + 's';
-    updateRing(remaining / REVEAL_DURATION, true);
-    if (remaining <= 0){
-      clearInterval(timer);
-      startCall();
-    }
-  }, 1000);
+  runCountdown(REVEAL_DURATION, (frac, secondsLeft) => {
+    countLabelEl.textContent = 'next in ' + secondsLeft + 's';
+    updateRing(frac, true);
+  }, () => {
+    startCall();
+  });
 }
 
 startBtn.addEventListener('click', () => {
@@ -964,6 +1097,7 @@ function resetIdleDisplay(){
   countLabelEl.textContent = 'start when ready';
   answerCardEl.className = 'card hidden-text';
   answerCardEl.textContent = 'Combo number shows here — recall it, then the move reveals.';
+  setUrgent(false);
   updateRing(0, false);
 }
 
@@ -978,19 +1112,21 @@ function showNoSetsWarning(){
 }
 
 function stopDrill(){
-  clearInterval(timer);
+  stopCountdownAnimation();
   cancelSpeech();
   releaseWakeLock();
   phase = 'idle';
+  setUrgent(false);
   resetIdleDisplay();
   startBtn.textContent = 'Start Drill';
 }
 
 skipBtn.addEventListener('click', () => {
   if (phase === 'idle') return;
-  clearInterval(timer);
+  stopCountdownAnimation();
   cancelSpeech();
   if (phase === 'calling'){
+    setUrgent(false);
     reveal();
   } else {
     startCall();
@@ -1001,6 +1137,29 @@ renderFilters();
 renderTimerFilters();
 renderVoiceFilters();
 rebuildPool();
+
+// ---------- Scroll-in animation ----------
+// Fades/slides each major block up into place as it enters the viewport,
+// for a flowier feel while scrolling. Deliberately doesn't touch native
+// scroll physics (no rubber-banding or momentum overrides) — that risks
+// breaking reliable touch scrolling on mobile, which matters more here
+// than the visual flourish, since this is meant to be usable one-handed
+// in a gym. Skipped entirely under reduced motion (elements are already
+// visible by default in that case via the CSS media query).
+if (!prefersReducedMotion && 'IntersectionObserver' in window){
+  const revealTargets = document.querySelectorAll('.reveal-on-scroll');
+  const revealObserver = new IntersectionObserver((entries) => {
+    entries.forEach(entry => {
+      if (entry.isIntersecting){
+        entry.target.classList.add('in-view');
+        revealObserver.unobserve(entry.target);
+      }
+    });
+  }, { threshold: 0.12, rootMargin: '0px 0px -40px 0px' });
+  revealTargets.forEach(el => revealObserver.observe(el));
+} else {
+  document.querySelectorAll('.reveal-on-scroll').forEach(el => el.classList.add('in-view'));
+}
 
 // ---------- Combination Lookup ----------
 // Independent of the drill above — just a quick reference tool. Type a
